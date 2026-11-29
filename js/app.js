@@ -272,23 +272,20 @@ async function needKey() {
 }
 
 async function adminLogin() {
-  const u = store.session.user;
+  const rej = store.session.rejected;
   return `
   <section class="block gate">
     <p class="kicker">ניהול</p>
     <h1 class="h-page">כניסת מנהלים</h1>
-    ${u ? `
-      <p class="lede">מחובר/ת בתור <b>${esc(u.email)}</b>, אבל החשבון עוד לא מוגדר כמנהל.</p>
-      <p class="hint">כדי להוסיף: בקונסול של Firebase ← Firestore ← אוסף <code>admins</code> ← מסמך חדש עם המזהה:</p>
-      <p class="uid" dir="ltr">${esc(u.uid)}</p>
-      <div class="sheet-acts"><button class="btn btn-ghost" id="logout">התנתקות</button></div>` : `
-      <p class="lede">המסך הזה מיועד לרכזי הפרויקט. ההתחברות עם חשבון Google.</p>
-      <div class="sheet-acts"><button class="btn btn-sun" id="login">התחברות עם Google</button></div>`}
+    <p class="lede">המסך הזה מיועד למנהלי הפרויקט בלבד. ההתחברות עם חשבון Google.</p>
+    ${rej ? `<p class="warn">החשבון ${typeof rej === 'string' ? `<span dir="ltr">${esc(rej)}</span> ` : ''}אינו מורשה לניהול, ולכן נותק.</p>
+    <p class="hint">הורים לא צריכים להתחבר: את התאריך, ההחלפה והדיווח עושים ישירות מהמסכים "השבוע" ו"לוח ודיווח".</p>` : ''}
+    <div class="sheet-acts"><button class="btn btn-sun" id="login">התחברות עם Google</button>${rej ? '<a class="btn btn-ghost" href="#/">חזרה לדף הבית</a>' : ''}</div>
   </section>`;
 }
 function bindLogin() {
   $('#login')?.addEventListener('click', async () => {
-    try { await store.signIn(); } catch (e) { toast('ההתחברות לא הצליחה'); }
+    try { await store.signIn(); } catch (e) { toast(e.message === 'not-admin' ? 'החשבון הזה אינו מורשה לניהול' : 'ההתחברות לא הצליחה'); render(); }
   });
   $('#logout')?.addEventListener('click', async () => { await store.signOut(); render(); });
 }

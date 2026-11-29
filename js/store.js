@@ -62,9 +62,12 @@ async function refreshAdmin() {
   session.user = u ? { uid: u.uid, name: u.displayName, email: u.email } : null;
   session.isAdmin = false;
   if (!u) return;
+  let checked = false;
   try {
-    session.isAdmin = (await fb.getDoc(fb.doc(fb.db, 'admins', u.uid))).exists();
+    session.isAdmin = (await fb.getDoc(fb.doc(fb.db, 'admins', u.uid))).exists(); checked = true;
   } catch (e) { session.isAdmin = false; }
+  // חשבון שנבדק ואינו מנהל – מנותק (תקלת רשת לא מנתקת)
+  if (!session.isAdmin && checked) { session.rejected = u.email || true; session.user = null; await fb.signOut(fb.auth); return; }
   if (session.isAdmin && !session.key) {
     // למנהל: המפתח שמור ב-config/site. אם אין – יוצרים חדש.
     const cfg = await fb.getDoc(fb.doc(fb.db, 'config', 'site'));
@@ -106,8 +109,13 @@ async function loadAll() {
   state = s;
 }
 
+// רק מנהלים נשארים מחוברים. חשבון שאינו מנהל מנותק מיד.
 export async function signIn() {
-  await fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider());
+  const p = new fb.GoogleAuthProvider();
+  p.setCustomParameters({ prompt: 'select_account' });
+  await fb.signInWithPopup(fb.auth, p);
+  await refreshAdmin();
+  if (!session.isAdmin) { session.rejected = fb.auth.currentUser?.email || true; await fb.signOut(fb.auth); throw new Error('not-admin'); }
 }
 export async function signOut() { await fb.signOut(fb.auth); }
 export function shareLink() {
