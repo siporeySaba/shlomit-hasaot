@@ -33,14 +33,17 @@ const dayNum = (d) => Math.round(Date.UTC(...d.split('-').map((x, i) => i === 1 
 
 // volunteers, start, weekdays, excluded (ימי חופש), couples: [[idA, idB]],
 // history: {date: volunteerId} – שיבוצים קיימים לפני ההתחלה, נחשבים לצורך המרווחים
-export function buildRound({ volunteers, start, weekdays, excluded = [], seed, couples = [], history = {} }) {
+// done: {volunteerId: n} – מי שכבר שובץ בסבב הנוכחי (לפני תאריך ההתחלה) ונספר כחלק ממנו
+export function buildRound({ volunteers, start, weekdays, excluded = [], seed, couples = [], history = {}, done = {} }) {
   seed = String(seed || randomSeed());
   const active = volunteers.filter(v => v.active !== false);
   const cap = {};
-  for (const v of active) cap[v.id] = v.capacity === 2 ? 2 : 1;
+  for (const v of active) { const c = (v.capacity === 2 ? 2 : 1) - (done[v.id] || 0); if (c > 0) cap[v.id] = c; }
+  // בני זוג ומרווחים נבדקים גם מול מי שכבר שובץ, אז גם הם נכנסים ל-partners
+  for (const v of active) if (!(v.id in cap) && history && Object.values(history).includes(v.id)) cap[v.id] = 0;
   const total = Object.values(cap).reduce((a, b) => a + b, 0);
   const partners = {};
-  for (const [a, b] of couples) if (cap[a] && cap[b]) { (partners[a] = partners[a] || []).push(b); (partners[b] = partners[b] || []).push(a); }
+  for (const [a, b] of couples) if ((a in cap) && (b in cap)) { (partners[a] = partners[a] || []).push(b); (partners[b] = partners[b] || []).push(a); }
 
   const dates = [];
   const ex = new Set(excluded);
@@ -49,7 +52,7 @@ export function buildRound({ volunteers, start, weekdays, excluded = [], seed, c
 
   const s0 = dayNum(start);
   const past = {};
-  for (const [d, id] of Object.entries(history)) { const n = dayNum(d); if (n < s0 && s0 - n < SELF_GAP && cap[id]) (past[id] = past[id] || []).push(n); }
+  for (const [d, id] of Object.entries(history)) { const n = dayNum(d); if (n < s0 && s0 - n < SELF_GAP && (id in cap)) (past[id] = past[id] || []).push(n); }
 
   function attempt(rand) {
     const order = Object.keys(cap);

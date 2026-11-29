@@ -623,10 +623,17 @@ function bindHolidays() {
   }));
 }
 
+// תחילת הסבב הנוכחי: השיבוץ הראשון אחרי סוף הסבב השמור האחרון (או השיבוץ הראשון בכלל)
+function cycleStart(s) {
+  const saved = (s.rounds || []).filter(r => r.end).map(r => r.end).sort().pop() || '';
+  const ds = Object.keys(s.assignments).filter(d => d > saved).sort();
+  return ds[0] || todayIso();
+}
 async function adminRound() {
   const s = await store.getState();
   const last = store.lastScheduledDate();
   const start = last ? addDays(last, 1) : todayIso();
+  const cycle = cycleStart(s);
   const act = s.volunteers.filter(v => v.active !== false).sort((a, b) => a.name.localeCompare(b.name, 'he'));
   const pairs = store.couples().filter(([a, b]) => store.volunteerById(a) && store.volunteerById(b));
   const paired = new Set(pairs.flat());
@@ -658,7 +665,9 @@ async function adminRound() {
     </form>
   </div>
   <form id="round-form" class="round-form">
-    <label class="field"><span class="field-label">מתחילים בתאריך</span><input type="date" name="start" value="${start}" required></label>
+    <label class="field"><span class="field-label">משבצים מתאריך</span><input type="date" name="start" value="${start}" required></label>
+    <label class="field"><span class="field-label">הסבב הנוכחי התחיל ב-</span><input type="date" name="cycle" value="${cycle}">
+      <span class="hint">מי שכבר שובץ מהתאריך הזה ועד תאריך השיבוץ נחשב כמי שכבר עשה את התור שלו בסבב, ולא ישובץ שוב (חוץ ממי שביקש פעמיים).</span></label>
     <fieldset class="field"><legend class="field-label">ימים עם הסעות</legend>
       <div class="chips chips-days">${[0, 1, 2, 3, 4, 5].map(i => `<label class="chip"><input type="checkbox" name="wd" value="${i}" checked><span>${DAY_LETTERS[i]}</span></label>`).join('')}</div>
     </fieldset>
@@ -866,8 +875,14 @@ function bindAdmin(tab) {
     const startD = fd.get('start');
     const excluded = Object.keys(store.holidays());
     const history = {};
-    for (const [d, a] of Object.entries(s.assignments)) if (d < startD) history[d] = a.volunteerId;
-    const round = buildRound({ volunteers: s.volunteers, start: startD, weekdays: fd.getAll('wd').map(Number), excluded, seed: randomSeed(), couples: store.couples(), history });
+    const cycle = fd.get('cycle') || startD;
+    const done = {};
+    let doneN = 0;
+    for (const [d, a] of Object.entries(s.assignments)) if (d < startD) {
+      history[d] = a.volunteerId;
+      if (d >= cycle) { done[a.volunteerId] = (done[a.volunteerId] || 0) + 1; doneN++; }
+    }
+    const round = buildRound({ volunteers: s.volunteers, start: startD, weekdays: fd.getAll('wd').map(Number), excluded, seed: randomSeed(), couples: store.couples(), history, done });
     const probs = round.problems.map(p => p.type === 'self'
       ? `${nameOf(p.id)} – פעמיים בפחות מ-3 שבועות (${p.dates.map(fmtSlash).join(', ')})`
       : `${nameOf(p.id)} ו${nameOf(p.other)} – בני זוג בפחות משבוע (${p.dates.map(fmtSlash).join(', ')})`);
@@ -877,6 +892,7 @@ function bindAdmin(tab) {
     out.innerHTML = `
       <div class="round-res">
         <h3>סבב ${fmtSlash(round.start)}–${fmtSlash(round.end)} · ${round.slots.length} בקרים</h3>
+        ${doneN ? `<p class="hint">${doneN} שיבוצים קיימים מ-${fmtSlash(cycle)} נספרו כחלק מהסבב – מי ששובץ בהם לא משובץ שוב.</p>` : ''}
         ${probs.length ? `<p class="warn">לא הצלחתי לעמוד בכל הכללים:<br>${probs.map(esc).join('<br>')}</p>` : `<p class="ok-note">✓ כל הכללים נשמרו: אף אחד לא פעמיים בלי שביקש, 3 שבועות בין פעמיים, שבוע בין בני זוג.</p>`}
         ${clash ? `<p class="warn">שימו לב: ${clash} תאריכים כבר משובצים ויוחלפו.</p>` : ''}
         <ol class="round-list">${round.slots.map(x => `<li><span>${DAY_LETTERS[weekday(x.date)]} ${fmtSlash(x.date)}</span><b>${esc(nameOf(x.volunteerId))}${twice.has(x.volunteerId) ? ' <small>(×2)</small>' : ''}</b></li>`).join('')}</ol>
