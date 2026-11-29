@@ -49,6 +49,20 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/k/$(key)/volunteers/$(request.resource.data.volunteerId))
         ));
       }
+      // יומן שינויים: כולם עם המפתח יכולים רק להוסיף רשומה. אי אפשר לערוך או למחוק, והשעה חייבת להיות שעת השרת.
+      match /changes/{id} {
+        allow read: if isAdmin() && keyOk(key);
+        allow update, delete: if false;
+        allow create: if keyOk(key)
+          && request.resource.data.keys().hasOnly(['type', 'date', 'from', 'to', 'by', 'at'])
+          && request.resource.data.type in ['swap', 'report', 'set', 'delete', 'unreport', 'move']
+          && request.resource.data.date is string && request.resource.data.date.size() == 10
+          && request.resource.data.from is string && request.resource.data.from.size() <= 60
+          && request.resource.data.to is string && request.resource.data.to.size() <= 60
+          && request.resource.data.by is string && request.resource.data.by.size() <= 80
+          && request.resource.data.at == request.time
+          && (isAdmin() || request.resource.data.type in ['swap', 'report']);
+      }
       match /reports/{date} {
         allow read, delete: if isAdmin() && keyOk(key);
         allow create, update: if keyOk(key)

@@ -236,12 +236,21 @@ async function openSwap(date) {
     <input class="search" type="search" placeholder="חיפוש שם…" aria-label="חיפוש שם" enterkeyhint="done">
     <div class="pick-list">${vols.map((v, i) => `<label class="pick" ${i >= SHOW_FIRST ? 'data-more hidden' : ''}><input type="radio" name="to" value="${v.id}" required><span>${esc(v.name)}</span></label>`).join('')}
       ${vols.length > SHOW_FIRST ? `<button type="button" class="pick-more">הצגת כל השמות (${vols.length})</button>` : ''}</div>
+    <label class="field field-by">
+      <span class="field-label">מי מבצע/ת את ההחלפה?</span>
+      <select name="by">
+        <option value="${a.volunteerId}">${esc(nameOf(a.volunteerId))} (המשובץ/ת)</option>
+        <option value="__to">המחליף/ה שבחרתי</option>
+        ${vols.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}
+      </select>
+    </label>
     <div class="sheet-acts">
       <button class="btn btn-sun btn-wide" value="save">אישור החלפה</button>
       <button class="btn btn-ghost" value="cancel" formnovalidate>ביטול</button>
     </div>`, async (form) => {
-    const to = new FormData(form).get('to');
-    await store.swapAssignment(date, to);
+    const fd = new FormData(form), to = fd.get('to');
+    const by = fd.get('by') === '__to' ? to : fd.get('by');
+    await store.swapAssignment(date, to, by);
     toast(`${nameOf(to)} משובץ/ת ל-${fmtSlash(date)}. תודה!`);
   });
   const q = $('.search', sheet);
@@ -293,8 +302,8 @@ function bindLogin() {
 // ---------------- ניהול ----------------
 async function admin(tab) {
   tab = tab || 'reminders';
-  const tabs = [['reminders', 'תזכורות'], ['reports', 'דיווחים'], ['volunteers', 'מתנדבים'], ['manual', 'שיבוץ ידני'], ['holidays', 'ימי חופש'], ['round', 'שיבוץ סבב']];
-  const body = tab === 'volunteers' ? await adminVolunteers() : tab === 'round' ? await adminRound() : tab === 'holidays' ? await adminHolidays()
+  const tabs = [['reminders', 'תזכורות'], ['reports', 'דיווחים'], ['volunteers', 'מתנדבים'], ['manual', 'שיבוץ ידני'], ['holidays', 'ימי חופש'], ['round', 'שיבוץ סבב'], ['log', 'יומן שינויים']];
+  const body = tab === 'log' ? adminLog() : tab === 'volunteers' ? await adminVolunteers() : tab === 'round' ? await adminRound() : tab === 'holidays' ? await adminHolidays()
     : tab === 'manual' ? await adminManual() : tab === 'reports' ? await adminReports() : await adminReminders();
   const fbMode = store.mode === 'firebase';
   return `
@@ -385,6 +394,36 @@ function reportRows(s) {
     const a = s.assignments[d], r = s.reports[d];
     return { date: d, wd: DAY_NAMES[weekday(d)], assigned: nameOf(a.volunteerId), reporter: r ? nameOf(r.reporterId) : '', buses: r?.buses ?? '', ok: r ? (r.ok ? 'כן' : 'לא') : '', details: r?.details || '', at: r?.updatedAt || '', r };
   });
+}
+
+// יומן שינויים: מי ביצע, מה השתנה, מתי
+const CHANGE_LABEL = { swap: 'החלפה', report: 'דיווח', set: 'שיבוץ ידני', delete: 'מחיקת שיבוץ', unreport: 'מחיקת דיווח', move: 'הזזת שיבוצים (חופש)' };
+function byName(by) {
+  if (!by) return '—';
+  if (by.startsWith('admin:')) return `מנהל <small dir="ltr">${esc(by.slice(6))}</small>`;
+  return esc(nameOf(by));
+}
+function fmtWhen(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  return `${d.getDate()}/${d.getMonth() + 1} <span dir="ltr">${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}</span>`;
+}
+function adminLog() {
+  const list = store.changes();
+  const what = (c) => c.type === 'swap' ? `${esc(nameOf(c.from))} ← <b>${esc(nameOf(c.to))}</b>`
+    : c.type === 'set' ? (c.from ? `${esc(nameOf(c.from))} ← ` : '') + `<b>${esc(nameOf(c.to))}</b>`
+    : c.type === 'move' ? `מ-${fmtSlash(c.date)} והלאה` : esc(nameOf(c.from));
+  return `
+  <p class="hint">כל החלפה, דיווח ושינוי של מנהל נרשמים כאן אוטומטית. אי אפשר לערוך או למחוק רשומות, והשעה נקבעת בשרת.</p>
+  ${list.length ? `<div class="table-wrap"><table class="tbl tbl-log">
+    <thead><tr><th>מתי</th><th>פעולה</th><th>ליום</th><th>מה השתנה</th><th>מי ביצע</th></tr></thead>
+    <tbody>${list.map(c => `<tr class="${c.type === 'swap' ? '' : 'row-dim'}">
+      <td data-l="מתי">${fmtWhen(c.at)}</td>
+      <td data-l="פעולה"><span class="tag ${c.type === 'swap' ? 'tag-ok' : c.type.startsWith('del') || c.type === 'unreport' ? 'tag-bad' : ''}">${CHANGE_LABEL[c.type] || esc(c.type)}</span></td>
+      <td data-l="ליום">${c.date ? `${DAY_LETTERS[weekday(c.date)]} ${fmtSlash(c.date)}` : ''}</td>
+      <td data-l="מה השתנה">${what(c)}</td>
+      <td data-l="מי ביצע">${byName(c.by)}</td>
+    </tr>`).join('')}</tbody></table></div>` : '<p class="empty">עדיין אין שינויים ביומן.</p>'}`;
 }
 
 async function adminReports() {

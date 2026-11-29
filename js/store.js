@@ -105,6 +105,10 @@ async function loadAll() {
     const c = {}; con.forEach(d => { c[d.id] = d.data(); });
     s.volunteers.forEach(v => { v.phone = c[v.id]?.phone || ''; v.kosher = !!c[v.id]?.kosher; });
     s.sent = sent.exists() ? (sent.data().log || {}) : {};
+    try {
+      const ch = await fb.getDocs(fb.query(kcol('changes'), fb.orderBy('at', 'desc'), fb.limit(500)));
+      s.changes = []; ch.forEach(d => { const x = d.data(); s.changes.push({ ...x, at: x.at?.toDate ? x.at.toDate().toISOString() : '' }); });
+    } catch (e) { s.changes = []; console.warn('changes', e); }
   }
   state = s;
 }
@@ -161,8 +165,9 @@ export async function markSent(id, on = true) {
 export async function removeVolunteer(id) { await updateVolunteer(id, { active: false }); } // היסטוריה נשמרת
 
 // ================= שיבוצים =================
-export async function swapAssignment(date, newVolunteerId) {
+export async function swapAssignment(date, newVolunteerId, by) {
   const a = state.assignments[date]; if (!a) return;
+  const from = a.volunteerId;
   if (!a.originalId) a.originalId = a.volunteerId;
   a.volunteerId = newVolunteerId;
   a.swappedAt = new Date().toISOString();
@@ -170,6 +175,7 @@ export async function swapAssignment(date, newVolunteerId) {
   if (mode === 'firebase') {
     await fb.updateDoc(kdoc('assignments', date), { volunteerId: a.volunteerId, originalId: a.originalId || null, swappedAt: a.swappedAt || null });
   } else saveLocal();
+  logChange({ type: 'swap', date, from, to: newVolunteerId, by: by || from });
 }
 export async function saveRound(round) {
   const meta = { seed: round.seed, start: round.start, end: round.end, createdAt: new Date().toISOString() };
@@ -190,9 +196,12 @@ export async function setAssignment(date, volunteerId) {
   state.assignments[date] = a;
   if (mode === 'firebase') await fb.setDoc(kdoc('assignments', date), a);
   else saveLocal();
+  logChange({ type: 'set', date, from: prev.volunteerId || '', to: volunteerId, by: adminBy() });
 }
 export async function deleteAssignment(date) {
+  const from = state.assignments[date]?.volunteerId || '';
   delete state.assignments[date];
+  logChange({ type: 'delete', date, from, to: '', by: adminBy() });
   if (mode === 'firebase') await fb.deleteDoc(kdoc('assignments', date));
   else saveLocal();
 }
@@ -238,8 +247,21 @@ export async function reflowFrom(from) {
     for (const [d, a] of Object.entries(next)) b.set(kdoc('assignments', d), a);
     await b.commit();
   } else saveLocal();
+  logChange({ type: 'move', date: from, from: '', to: '', by: adminBy() });
   return { moved: items.length, until: Object.keys(next).sort().pop() };
 }
+// ================= יומן שינויים =================
+// כל החלפה, דיווח ושינוי של מנהל נרשמים: מה, באיזה תאריך, ממי, למי, מי ביצע ומתי.
+// ביומן אפשר רק להוסיף (לא לערוך ולא למחוק), והשעה נקבעת בשרת.
+export const changes = () => state.changes || [];
+const adminBy = () => 'admin:' + (session.user?.email || session.user?.name || 'מנהל');
+function logChange({ type, date, from = '', to = '', by = '' }) {
+  const e = { type, date, from: from || '', to: to || '', by: String(by || '').slice(0, 80) };
+  state.changes = [{ ...e, at: new Date().toISOString() }, ...(state.changes || [])];
+  if (mode === 'firebase') fb.addDoc(kcol('changes'), { ...e, at: fb.serverTimestamp() }).catch(err => console.warn('log', err));
+  else saveLocal();
+}
+
 // ================= בני זוג =================
 // state.couples = { 'idA|idB': true } – בשיבוץ האוטומטי יהיה ביניהם לפחות שבוע
 const COUPLES_DOC = '_couples';
@@ -278,9 +300,11 @@ export async function saveReport(date, { reporterId, buses, ok, details }) {
     await fb.setDoc(kdoc('reports', date), r);
     await fb.updateDoc(kdoc('assignments', date), { rep });
   } else saveLocal();
+  logChange({ type: 'report', date, from: state.assignments[date]?.volunteerId || '', to: '', by: reporterId });
 }
 
 export async function deleteReport(date) {
+  logChange({ type: 'unreport', date, from: state.assignments[date]?.volunteerId || '', to: '', by: adminBy() });
   delete state.reports[date];
   if (state.assignments[date]) delete state.assignments[date].rep;
   if (mode === 'firebase') {
