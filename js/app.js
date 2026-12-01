@@ -323,10 +323,33 @@ async function admin(tab) {
 // ---------- תזכורות (שליחה ידנית בלחיצה, עד שיהיה API) ----------
 let remDay = null; // היום שבו שולחים (ברירת מחדל: היום)
 const intlPhone = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '972' + d.slice(1); return d; };
-function reminderText(v, date) {
+// מין: מה שהוגדר ידנית (v.g = 'm' / 'f'), אחרת ניחוש לפי השם הפרטי, אחרת לא ידוע
+const MALE = new Set('אבי אביאור אודי אורי אליסף אלון אריאל בני ברק דוד דור הלל זיו חיים חי יהודה יואב יוסי יונתן יעקב יצחק כפיר מאיר משה נתן עומר עמית עקיבא פנחס צבי ציון רועי רון רז שלומי שמואל שניר תום איתי אבישי אהרון אליהו אלחנן אסף בועז גיל דניאל הראל ידידיה יהונתן ינון מנחם נדב נועם עידו ערן שגיא שחר שלמה'.split(' '));
+const FEMALE = new Set('אושרית אחינועם אפרת בתאל בתיה דבורה דבורלה דיקלה דנה הדס הילה חנה יעל לאה ליאורה מוריה מירי מירית מיכל מעיין נועה נעה נעמה נחמה צופיה רחלי רעות רותי רחל שירה שירז שירן שלומית שרה שרית תהילה תמר מרחביה אביטל אורית אסתר הודיה טליה מורן מלכה ענבל רבקה שקד שושנה'.split(' '));
+function genderOf(v) {
+  if (v.g === 'm' || v.g === 'f') return v.g;
   const first = v.name.trim().split(/\s+/)[0];
-  return `היי ${first}, מתזכר אותך שאתה משובץ להשגחה בתחנת ההסעה ביום ${DAY_NAMES[weekday(date)]} בתאריך ${fmtSlash(date)}, בין 7:20 ל-7:40. ` +
-    `אם לא מסתדר לך, נשמח מאוד שתמצא מחליף ותשבץ אותו באתר שומרי התחנה:\n${store.shareLink()}\n\nתודה רבה, זה לא מובן מאליו 🙏`;
+  return MALE.has(first) ? 'm' : FEMALE.has(first) ? 'f' : '';
+}
+// הנוסחים: ערב לפני, שבוע לפני, ולמי שלא דיווח
+function reminderText(v, date, type = 'eve') {
+  const first = v.name.trim().split(/\s+/)[0];
+  const g = genderOf(v);
+  const G = (m, f, x) => g === 'm' ? m : g === 'f' ? f : x;
+  if (type === 'norep') return `היי ${first}, נראה לי שמיהרת לקפה ושכחת לדווח :)\nנכנסים לאתר, מדווחים וכולם מרוצים...\nיום טוב`;
+  if (type === 'week') return `היי ${first},\n` +
+    `רק רצינו לעדכן ש${G('אתה משובץ', 'את משובצת', 'את/ה משובץ/ת')} להשגחה בתחנת ההסעה *ביום ${DAY_NAMES[weekday(date)]}, ${fmtSlash(date)}* (בעוד שבוע), בין 7:20 ל-7:40.\n` +
+    `לא מסתדר? יש מספיק זמן – מוצאים מחליף ומשבצים. (קישור בתיאור הקבוצה של שלומית)\n` +
+    `ערב לפני ${G('תקבל', 'תקבלי', 'תגיע')} תזכורת עם כל הדגשים.\n` +
+    `תודה רבה, זה לא מובן מאליו 🙏`;
+  return `היי ${first},\n` +
+    `תזכורת: ${G('אתה משובץ', 'את משובצת', 'את/ה משובץ/ת')} להשגחה בתחנת ההסעה *מחר* בין 7:20 ל-7:40.\n` +
+    `לא מסתדר? מוצאים מחליף ומשבצים. (קישור בתיאור הקבוצה של שלומית)\n\n` +
+    `*מספר דגשים חשובים:*\n` +
+    `- המשימה – לדאוג לעלייה בטוחה ויציאה בזמן של ההסעות.\n` +
+    `- נגמרה המשימה? נכנסים *ומדווחים.* (5 שניות ומתפנים לקפה ☕)\n` +
+    `- אין צורך לשלוח סיכומי בוקר בשלומית.\n\n` +
+    `תודה רבה ויום מקסים!`;
 }
 
 async function adminReminders() {
@@ -339,20 +362,23 @@ async function adminReminders() {
   if (s.assignments[eve]) items.push({ type: 'eve', date: eve, a: s.assignments[eve] });
   // שבוע לפני: רק המשובץ המקורי (מי שהוחלף לא מקבל; המחליף מקבל רק את תזכורת הערב)
   if (s.assignments[week] && !s.assignments[week].originalId) items.push({ type: 'week', date: week, a: s.assignments[week] });
+  // מי שהיה משובץ ביום הזה (עד היום) ולא דיווח
+  if (day <= t && s.assignments[day] && !s.reports[day] && !s.assignments[day].rep) items.unshift({ type: 'norep', date: day, a: s.assignments[day] });
   const dayLabel = day === t ? 'היום' : day === addDays(t, 1) ? 'מחר' : day === addDays(t, -1) ? 'אתמול' : `יום ${DAY_NAMES[weekday(day)]}`;
   const cards = items.map(({ type, date, a }) => {
     const v = store.volunteerById(a.volunteerId) || { name: '—' };
     const id = `${date}_${type}_${a.volunteerId}`;
     const sent = store.sentAt(id);
-    const text = reminderText(v, date);
+    const text = reminderText(v, date, type);
+    const g = genderOf(v);
     const href = v.kosher ? `sms:${v.phone}?&body=${encodeURIComponent(text)}` : `https://wa.me/${intlPhone(v.phone)}?text=${encodeURIComponent(text)}`;
     return `
     <article class="rem ${sent ? 'is-sent' : ''}" data-id="${id}">
       <div class="rem-top">
-        <span class="tag ${type === 'eve' ? 'tag-eve' : 'tag-week'}">${type === 'eve' ? 'ערב לפני' : 'שבוע לפני'}</span>
-        <span class="rem-when">משובץ/ת ליום ${DAY_NAMES[weekday(date)]} ${fmtSlash(date)}</span>
+        <span class="tag ${type === 'eve' ? 'tag-eve' : type === 'norep' ? 'tag-bad' : 'tag-week'}">${type === 'eve' ? 'ערב לפני' : type === 'norep' ? 'לא דיווח/ה' : 'שבוע לפני'}</span>
+        <span class="rem-when">${type === 'norep' ? 'היה/הייתה' : 'משובץ/ת'} ביום ${DAY_NAMES[weekday(date)]} ${fmtSlash(date)}</span>
       </div>
-      <div class="rem-name">${esc(v.name)} ${v.kosher ? '<span class="tag tag-miss">קו כשר</span>' : ''}</div>
+      <div class="rem-name">${esc(v.name)} ${v.kosher ? '<span class="tag tag-miss">קו כשר</span>' : ''} ${g ? '' : '<span class="tag tag-bad">לא הוגדר זכר/נקבה</span>'}</div>
       ${a.originalId && type === 'eve' ? `<div class="swap-note">מחליף/ה את ${esc(nameOf(a.originalId))}</div>` : ''}
       <details class="rem-text"><summary>נוסח ההודעה</summary><p>${esc(text).replace(/\n/g, '<br>')}</p></details>
       <div class="rem-acts">
@@ -476,6 +502,7 @@ async function adminVolunteers() {
     <li class="vol" data-id="${v.id}">
       <span class="vol-name">${esc(v.name)}</span>
       <a class="vol-phone" href="tel:${esc(v.phone)}" dir="ltr">${esc(v.phone)}</a>
+      <button type="button" class="gtog g-${genderOf(v) || 'x'} ${v.g ? '' : 'is-guess'}" data-gender title="זכר/נקבה – לנוסח התזכורת. לחיצה מחליפה">${({ m: 'זכר', f: 'נקבה' })[genderOf(v)] || '?'}</button>
       <button type="button" class="ktog ${v.kosher ? 'on' : ''}" data-kosher aria-pressed="${!!v.kosher}" title="קו כשר: תזכורת ב-SMS במקום וואטסאפ">קו כשר</button>
       <span class="seg" role="group" aria-label="כמה פעמים בסבב">
         <button type="button" data-cap="1" class="${v.capacity === 1 ? 'on' : ''}">×1</button>
@@ -846,6 +873,10 @@ function bindAdmin(tab) {
       toast('נוסף/ה לרשימה'); render();
     });
     view.querySelectorAll('.vol').forEach(li => {
+      li.querySelector('[data-gender]').addEventListener('click', async () => {
+        const v = store.volunteerById(li.dataset.id);
+        await store.updateVolunteer(li.dataset.id, { g: genderOf(v) === 'm' ? 'f' : 'm' }); render();
+      });
       li.querySelector('[data-kosher]').addEventListener('click', async () => {
         const v = store.volunteerById(li.dataset.id);
         await store.updateVolunteer(li.dataset.id, { kosher: !v.kosher }); render();
