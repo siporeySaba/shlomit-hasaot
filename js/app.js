@@ -33,6 +33,70 @@ async function onAct(e) {
   const el = e.currentTarget, { act, date } = el.dataset;
   if (act === 'report') openReport(date);
   if (act === 'swap') openSwap(date);
+  if (act === 'pick-me') openPickMe();
+  if (act === 'forget-me') { setRemembered(''); myId = ''; render(); toast('לא נזכור אותך במכשיר הזה'); }
+}
+
+// ---------------- השיבוצים שלי ----------------
+const ME_KEY = 'shomrei-me';
+function getRemembered() { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } }
+function setRemembered(id) { try { id ? localStorage.setItem(ME_KEY, id) : localStorage.removeItem(ME_KEY); } catch { /* גלישה פרטית */ } }
+let myId = getRemembered();
+
+function mySection(s) {
+  const me = s.volunteers.find(v => v.id === myId && v.active !== false);
+  if (!me) return `<button class="btn btn-sun btn-mine" data-act="pick-me">🙋 השיבוצים שלי</button>`;
+  const t = todayIso();
+  const dates = Object.keys(s.assignments).filter(d => d >= t && s.assignments[d].volunteerId === me.id).sort();
+  return `
+  <div class="mine">
+    <div class="mine-head">
+      <h2>השיבוצים של ${esc(me.name)}</h2>
+      <div class="mine-acts">
+        <button class="btn btn-ghost btn-sm" data-act="pick-me">שם אחר</button>
+        ${getRemembered() === me.id ? '<button class="btn btn-ghost btn-sm" data-act="forget-me">לא לזכור אותי</button>' : ''}
+      </div>
+    </div>
+    <div class="days">${dates.map(d => dayCard(s, d)).join('') || '<p class="empty">אין לך שיבוצים קרובים.</p>'}</div>
+  </div>`;
+}
+
+async function openPickMe() {
+  const s = await store.getState();
+  const vols = s.volunteers.filter(v => v.active !== false).sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  openSheet(`
+    <div class="sheet-head">
+      <p class="kicker">השיבוצים שלי</p>
+      <h2>מה השם שלך?</h2>
+    </div>
+    <input class="search" type="search" placeholder="חיפוש שם…" aria-label="חיפוש שם" enterkeyhint="done">
+    <div class="pick-list">${vols.map(v => `<label class="pick"><input type="radio" name="me" value="${v.id}"><span>${esc(v.name)}</span></label>`).join('')}</div>
+    <div class="sheet-acts"><button class="btn btn-ghost btn-wide" value="cancel" formnovalidate>ביטול</button></div>`, () => false);
+  const q = $('.search', sheet);
+  q.addEventListener('input', () => {
+    const term = q.value.trim();
+    sheet.querySelectorAll('.pick').forEach(p => { p.hidden = !p.textContent.includes(term); });
+  });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); } });
+  // לחיצה על שם מציגה מיד את השיבוצים, ואז שואלים אם לזכור
+  sheet.querySelectorAll('.pick input').forEach(i => i.addEventListener('click', async () => {
+    myId = i.value;
+    sheet.close();
+    await render();
+    if (getRemembered() !== myId) askRemember(myId);
+  }));
+}
+
+function askRemember(id) {
+  openSheet(`
+    <div class="sheet-head">
+      <h2>לזכור אותך כ${esc(nameOf(id))}?</h2>
+      <p class="hint">בפעם הבאה השיבוצים שלך יופיעו מיד. נשמר רק במכשיר הזה.</p>
+    </div>
+    <div class="sheet-acts">
+      <button class="btn btn-sun btn-wide" value="save">כן, לזכור אותי</button>
+      <button class="btn btn-ghost" value="cancel">לא עכשיו</button>
+    </div>`, () => { setRemembered(id); });
 }
 
 // ---------------- רכיבים ----------------
@@ -138,6 +202,7 @@ async function schedule() {
       <h1 class="h-page">לוח השיבוצים</h1>
       <p class="hint">לוחצים "דיווח" בסוף ההשגחה: כמה הסעות הגיעו והאם הכל עבר תקין. לוקח 10 שניות.</p>
     </header>
+    ${mySection(s)}
     ${weeks.map((w, i) => `
       <details class="week" ${i >= firstOpen && i <= firstOpen + 1 ? 'open' : ''}>
         <summary><span>שבוע ${fmtShort(w.sun)}–${fmtShort(addDays(w.sun, 6))}</span><span class="week-count">${w.days.filter(d => s.reports[d]).length}/${w.days.filter(d => d <= t).length} דווחו</span></summary>

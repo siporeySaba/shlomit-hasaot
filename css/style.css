@@ -485,3 +485,11 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; backgrou
   .vol .seg { grid-row: 1 / span 2; grid-column: 3; }
   .vol .x { grid-row: 1 / span 2; grid-column: 4; }
 }
+
+/* השיבוצים שלי */
+.btn-mine { width: 100%; margin-bottom: 18px; }
+.mine { border: var(--line); border-radius: var(--r); background: var(--sand); padding: 14px; margin-bottom: 22px; }
+.mine-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.mine-head h2 { font-size: 20px; }
+.mine-acts { display: flex; gap: 8px; }
+.pick[hidden] { display: none; }
