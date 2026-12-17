@@ -551,6 +551,26 @@ async function adminReports() {
   </div>`;
 }
 
+let volQ = '';
+function bindVolSearch() {
+  const q = $('#vol-search');
+  if (!q) return;
+  const show = () => {
+    volQ = q.value;
+    const term = volQ.trim(), digits = term.replace(/\D/g, '');
+    let n = 0;
+    view.querySelectorAll('.vol[data-id]').forEach(li => {
+      const phone = $('.vol-phone', li).textContent.replace(/\D/g, '');
+      li.hidden = !($('.vol-name', li).textContent.includes(term) || (digits && phone.includes(digits)));
+      if (!li.hidden) n++;
+    });
+    $('#vol-none').hidden = n > 0;
+  };
+  q.addEventListener('input', show);
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); } });
+  show();
+}
+
 async function adminVolunteers() {
   const s = await store.getState();
   const vols = s.volunteers.filter(v => v.active !== false);
@@ -563,6 +583,8 @@ async function adminVolunteers() {
     <select name="capacity"><option value="1">פעם בסבב</option><option value="2">פעמיים בסבב</option></select>
     <button class="btn btn-ink">הוספה</button>
   </form>
+  <input id="vol-search" class="search find-name" type="search" placeholder="חיפוש לפי שם או טלפון…" aria-label="חיפוש מתנדב/ת" enterkeyhint="done" value="${esc(volQ)}">
+  <p class="empty" id="vol-none" hidden>לא נמצא.</p>
   <ul class="vols">${vols.map(v => `
     <li class="vol" data-id="${v.id}">
       <span class="vol-name">${esc(v.name)}</span>
@@ -959,6 +981,7 @@ function openMove(s, date) {
 function bindAdmin(tab) {
   bindManual();
   bindFind();
+  bindVolSearch();
   bindHolidays();
   bindReminders();
   $('#logout')?.addEventListener('click', async () => { await store.signOut(); location.hash = '#/'; });
