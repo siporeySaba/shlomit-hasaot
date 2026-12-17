@@ -367,9 +367,9 @@ function bindLogin() {
 // ---------------- ניהול ----------------
 async function admin(tab) {
   tab = tab || 'reminders';
-  const tabs = [['reminders', 'תזכורות'], ['reports', 'דיווחים'], ['volunteers', 'מתנדבים'], ['manual', 'שיבוץ ידני'], ['holidays', 'ימי חופש'], ['round', 'שיבוץ סבב'], ['log', 'יומן שינויים']];
+  const tabs = [['reminders', 'תזכורות'], ['find', 'חיפוש והחלפה'], ['reports', 'דיווחים'], ['volunteers', 'מתנדבים'], ['manual', 'שיבוץ ידני'], ['holidays', 'ימי חופש'], ['round', 'שיבוץ סבב'], ['log', 'יומן שינויים']];
   const body = tab === 'log' ? adminLog() : tab === 'volunteers' ? await adminVolunteers() : tab === 'round' ? await adminRound() : tab === 'holidays' ? await adminHolidays()
-    : tab === 'manual' ? await adminManual() : tab === 'reports' ? await adminReports() : await adminReminders();
+    : tab === 'manual' ? await adminManual() : tab === 'find' ? await adminFind() : tab === 'reports' ? await adminReports() : await adminReminders();
   const fbMode = store.mode === 'firebase';
   return `
   <section class="block">
@@ -886,8 +886,79 @@ function bindManual() {
   }));
 }
 
+// ---------- חיפוש לפי שם והחלפה של מנהל (בלי סימון "מחליף") ----------
+let findQ = '';
+const shiftLabel = (d) => `יום ${DAY_NAMES[weekday(d)]} ${fmtSlash(d)}`;
+const futureDates = (s) => Object.keys(s.assignments).filter(d => d >= todayIso()).sort();
+
+async function adminFind() {
+  return `
+  <p class="hint">כותבים שם ורואים מתי הוא משובץ. "שינוי" מחליף בין שני ימים (או מעביר למתנדב אחר) בלי סימון "מחליף".</p>
+  <input id="find-name" class="search find-name" type="search" placeholder="שם המתנדב/ת…" aria-label="שם המתנדב/ת" enterkeyhint="done" value="${esc(findQ)}">
+  <div id="find-out"></div>`;
+}
+
+async function bindFind() {
+  const q = $('#find-name');
+  if (!q) return;
+  const s = await store.getState();
+  const out = $('#find-out');
+  const vols = s.volunteers.filter(v => v.active !== false).sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  const show = () => {
+    findQ = q.value;
+    const term = q.value.trim();
+    const found = term ? vols.filter(v => v.name.includes(term)) : [];
+    out.innerHTML = found.slice(0, 8).map(v => {
+      const dates = futureDates(s).filter(d => s.assignments[d].volunteerId === v.id);
+      return `<div class="found"><h3>${esc(v.name)}</h3>${dates.length ? `<ul class="found-list">${dates.map(d => `
+        <li><span>${shiftLabel(d)}</span><button type="button" class="btn btn-ghost btn-sm" data-move="${d}">שינוי</button></li>`).join('')}</ul>` : '<p class="hint">אין שיבוצים קרובים.</p>'}</div>`;
+    }).join('') || (term ? '<p class="empty">לא נמצא שם כזה.</p>' : '');
+    if (found.length > 8) out.innerHTML += '<p class="hint">יש עוד תוצאות, כדאי להקליד עוד אותיות.</p>';
+    out.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => openMove(s, b.dataset.move)));
+  };
+  q.addEventListener('input', show);
+  show();
+}
+
+function openMove(s, date) {
+  const id = s.assignments[date].volunteerId;
+  const others = futureDates(s).filter(d => d !== date && s.assignments[d].volunteerId !== id);
+  const vols = s.volunteers.filter(v => v.active !== false && v.id !== id).sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  openSheet(`
+    <div class="sheet-head">
+      <p class="kicker">שינוי שיבוץ · ${shiftLabel(date)}</p>
+      <h2>${esc(nameOf(id))}</h2>
+      <p class="hint">בוחרים אחת משתי האפשרויות.</p>
+    </div>
+    <label class="field"><span class="field-label">להחליף ימים עם</span>
+      <select name="swap"><option value="">בחירה…</option>${others.map(d => `<option value="${d}">${shiftLabel(d)} · ${esc(nameOf(s.assignments[d].volunteerId))}</option>`).join('')}</select></label>
+    <label class="field"><span class="field-label">או להעביר את היום הזה אל</span>
+      <select name="to"><option value="">בחירה…</option>${vols.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select></label>
+    <div class="sheet-acts">
+      <button class="btn btn-sun btn-wide" value="save">שמירה</button>
+      <button class="btn btn-ghost" value="cancel" formnovalidate>ביטול</button>
+    </div>`, async (form) => {
+    const fd = new FormData(form), other = fd.get('swap'), to = fd.get('to');
+    if (!other === !to) { toast('צריך לבחור אפשרות אחת'); return false; }
+    if (other) {
+      const otherId = s.assignments[other].volunteerId;
+      await store.setAssignment(date, otherId);
+      await store.setAssignment(other, id);
+      toast(`הוחלף: ${nameOf(otherId)} ב-${fmtSlash(date)}, ${nameOf(id)} ב-${fmtSlash(other)}`);
+    } else {
+      await store.setAssignment(date, to);
+      toast(`${nameOf(to)} שובץ/ה ל-${fmtSlash(date)}`);
+    }
+  });
+  // בחירה באפשרות אחת מנקה את השנייה
+  const [a, b] = sheet.querySelectorAll('select');
+  a.addEventListener('change', () => { b.value = ''; });
+  b.addEventListener('change', () => { a.value = ''; });
+}
+
 function bindAdmin(tab) {
   bindManual();
+  bindFind();
   bindHolidays();
   bindReminders();
   $('#logout')?.addEventListener('click', async () => { await store.signOut(); location.hash = '#/'; });
