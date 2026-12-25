@@ -502,3 +502,13 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; backgrou
 .found-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sheet select { width: 100%; }
 .vol[hidden] { display: none; }
+
+/* כבר תרמו את חלקם */
+.givers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.giver { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.giver small { font-weight: 600; font-size: 12px; color: var(--ink-2); line-height: 1.3; }
+.giver-shape { width: 84px; height: 84px; border: var(--line); display: block; }
+.giver-1 .giver-shape { background: var(--sun); border-radius: 50%; }
+.giver-2 .giver-shape { background: var(--leaf); border-radius: 22px; }
+.giver-3 .giver-shape { background: var(--orange); border-radius: 50% 50% 14px 14px; }
+@media (max-width: 820px) { .giver-shape { width: 64px; height: 64px; } .giver small { font-size: 11px; } }

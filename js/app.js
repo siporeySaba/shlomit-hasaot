@@ -139,23 +139,32 @@ function dayCard(state, date, { big = false } = {}) {
   </article>`;
 }
 
-function leaders(state) {
-  const count = {};
-  for (const r of Object.values(state.reports)) count[r.reporterId] = (count[r.reporterId] || 0) + 1;
-  return Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 3);
+// שלושת האחרונים שדיווחו על המשמרת של עצמם (שונים זה מזה). מתחלף עם כל דיווח, כך שכל הישוב מקבל את הבמה
+function recentGivers(state) {
+  const seen = new Set(), out = [];
+  const rows = Object.entries(state.reports)
+    .filter(([d, r]) => state.assignments[d]?.volunteerId === r.reporterId)
+    .sort((a, b) => String(b[1].updatedAt || b[0]).localeCompare(String(a[1].updatedAt || a[0])));
+  for (const [d, r] of rows) {
+    if (seen.has(r.reporterId)) continue;
+    seen.add(r.reporterId); out.push({ id: r.reporterId, date: d });
+    if (out.length === 3) break;
+  }
+  return out;
 }
+const GIVE_LINES = ['קם/ה מוקדם, עמד/ה בתחנה, והעולם נשאר בטוח', 'הגיע/ה לפני ההסעה ויצא/ה עם חיוך', 'עשה/תה את הדבר הקטן שעושה הכי הרבה'];
 
 // ---------------- מסך הבית (הורים) ----------------
 async function home() {
   const s = await store.getState();
   const days = upcoming(s, 5);
-  const top = leaders(s);
-  const order = [1, 0, 2]; // סדר הפודיום: שני, ראשון, שלישי
-  const podium = top.length ? order.filter(i => top[i]).map(i => `
-      <li class="pod pod-${i + 1}">
-        <span class="pod-name">${esc(nameOf(top[i][0]))}</span>
-        <span class="pod-block"><b>${top[i][1]}</b><small>דיווחים</small></span>
-      </li>`).join('') : '';
+  const givers = recentGivers(s);
+  const podium = givers.map((g, i) => `
+      <li class="giver giver-${i + 1}">
+        <span class="giver-shape" aria-hidden="true"></span>
+        <span class="pod-name">${esc(nameOf(g.id))}</span>
+        <small>${GIVE_LINES[i]}</small>
+      </li>`).join('');
   return `
   <section class="hero">
     <p class="kicker">תחנת ההסעות · שלומית</p>
@@ -175,10 +184,10 @@ async function home() {
 
   <section class="block">
     <header class="block-head">
-      <h2>שומרי התחנה המובילים</h2>
-      <p class="hint">לפי מספר הדיווחים שמולאו בפועל.</p>
+      <h2>כבר תרמו את חלקם</h2>
+      <p class="hint">הורים שעמדו בתחנה ודיווחו על המשמרת שלהם. תודה, זה לא מובן מאליו. ☀</p>
     </header>
-    ${podium ? `<ol class="podium">${podium}</ol>` : `<p class="empty">עוד אין דיווחים.</p>`}
+    ${podium ? `<ol class="givers">${podium}</ol>` : `<p class="empty">מי יהיה הראשון? הכיסא בתחנה מחכה.</p>`}
   </section>`;
 }
 
