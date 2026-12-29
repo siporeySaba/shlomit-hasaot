@@ -226,7 +226,6 @@ function guide() {
         <div><h2>${t}</h2><p>${d}</p></div>
       </li>`).join('')}
     </ol>
-    <p class="guide-foot">הקישור לאתר נמצא בתיאור הקבוצה היישובית של שלומית.</p>
   </section>`;
 }
 
