@@ -406,10 +406,15 @@ function genderOf(v) {
   return MALE.has(first) ? 'm' : FEMALE.has(first) ? 'f' : '';
 }
 // הנוסחים: ערב לפני, שבוע לפני, ולמי שלא דיווח
-function reminderText(v, date, type = 'eve') {
+function reminderText(v, date, type = 'eve', reported = false) {
   const first = v.name.trim().split(/\s+/)[0];
   const g = genderOf(v);
   const G = (m, f, x) => g === 'm' ? m : g === 'f' ? f : x;
+  if (type === 'thanks') return `היי ${first},\n` +
+    `תודה שעמדת הבוקר בתחנה ☀\n` +
+    `בזכותך הילדים עלו להסעות בשלום ויצאו ליום טוב.\n` +
+    (reported ? '' : `אם עוד לא דיווחת, 5 שניות באתר ומתפנים לקפה ☕\n`) +
+    `תודה רבה, זה לא מובן מאליו 🙏`;
   if (type === 'norep') return `היי ${first}, נראה לי שמיהרת לקפה ושכחת לדווח :)\nנכנסים לאתר, מדווחים וכולם מרוצים...\nיום טוב`;
   if (type === 'week') return `היי ${first},\n` +
     `רק רצינו לעדכן ש${G('אתה משובץ', 'את משובצת', 'את/ה משובץ/ת')} להשגחה בתחנת ההסעה *ביום ${DAY_NAMES[weekday(date)]}, ${fmtSlash(date)}* (בעוד שבוע), בין 7:20 ל-7:40.\n` +
@@ -422,6 +427,7 @@ function reminderText(v, date, type = 'eve') {
     `*מספר דגשים חשובים:*\n` +
     `- המשימה – לדאוג לעלייה בטוחה ויציאה בזמן של ההסעות.\n` +
     `- נגמרה המשימה? נכנסים *ומדווחים.* (5 שניות ומתפנים לקפה ☕)\n` +
+    `- אבל איפה הקישור? בתיאור הקבוצה שלומית😉\n` +
     `- אין צורך לשלוח סיכומי בוקר בשלומית.\n\n` +
     `תודה רבה ויום מקסים!`;
 }
@@ -438,19 +444,21 @@ async function adminReminders() {
   if (s.assignments[week] && !s.assignments[week].originalId) items.push({ type: 'week', date: week, a: s.assignments[week] });
   // מי שהיה משובץ ביום הזה (עד היום) ולא דיווח
   if (day <= t && s.assignments[day] && !s.reports[day] && !s.assignments[day].rep) items.unshift({ type: 'norep', date: day, a: s.assignments[day] });
+  // תודה: מ-10:00 ביום ההשגחה (וגם בימים שעברו), למי שהיה משובץ
+  if (s.assignments[day] && (day < t || (day === t && new Date().getHours() >= 10))) items.push({ type: 'thanks', date: day, a: s.assignments[day] });
   const dayLabel = day === t ? 'היום' : day === addDays(t, 1) ? 'מחר' : day === addDays(t, -1) ? 'אתמול' : `יום ${DAY_NAMES[weekday(day)]}`;
   const cards = items.map(({ type, date, a }) => {
     const v = store.volunteerById(a.volunteerId) || { name: '—' };
     const id = `${date}_${type}_${a.volunteerId}`;
     const sent = store.sentAt(id);
-    const text = reminderText(v, date, type);
+    const text = reminderText(v, date, type, !!(s.reports[date] || a.rep));
     const g = genderOf(v);
     const href = v.kosher ? `sms:${v.phone}?&body=${encodeURIComponent(text)}` : `https://wa.me/${intlPhone(v.phone)}?text=${encodeURIComponent(text)}`;
     return `
     <article class="rem ${sent ? 'is-sent' : ''}" data-id="${id}">
       <div class="rem-top">
-        <span class="tag ${type === 'eve' ? 'tag-eve' : type === 'norep' ? 'tag-bad' : 'tag-week'}">${type === 'eve' ? 'ערב לפני' : type === 'norep' ? 'לא דיווח/ה' : 'שבוע לפני'}</span>
-        <span class="rem-when">${type === 'norep' ? 'היה/הייתה' : 'משובץ/ת'} ביום ${DAY_NAMES[weekday(date)]} ${fmtSlash(date)}</span>
+        <span class="tag ${type === 'eve' ? 'tag-eve' : type === 'norep' ? 'tag-bad' : type === 'thanks' ? 'tag-ok' : 'tag-week'}">${type === 'eve' ? 'ערב לפני' : type === 'norep' ? 'לא דיווח/ה' : type === 'thanks' ? 'תודה' : 'שבוע לפני'}</span>
+        <span class="rem-when">${type === 'norep' || type === 'thanks' ? 'היה/הייתה' : 'משובץ/ת'} ביום ${DAY_NAMES[weekday(date)]} ${fmtSlash(date)}</span>
       </div>
       <div class="rem-name">${esc(v.name)} ${v.kosher ? '<span class="tag tag-miss">קו כשר</span>' : ''} ${g ? '' : '<span class="tag tag-bad">לא הוגדר זכר/נקבה</span>'}</div>
       ${a.originalId && type === 'eve' ? `<div class="swap-note">מחליף/ה את ${esc(nameOf(a.originalId))}</div>` : ''}
