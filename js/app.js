@@ -14,13 +14,13 @@ function toast(msg) {
 }
 
 // ---------------- ניתוב ----------------
-const routes = { '': home, schedule, admin };
+const routes = { '': home, schedule, admin, guide };
 async function render() {
   const [, route = '', sub = ''] = location.hash.split('/');
   document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.route === (route || 'home')));
   let fn = routes[route] || home;
   if (fn === admin && !store.session.isAdmin) fn = adminLogin;
-  else if (fn !== admin && store.session.needsKey) fn = needKey;
+  else if (fn !== admin && fn !== guide && store.session.needsKey) fn = needKey;
   view.innerHTML = await fn(sub);
   if (fn === adminLogin) bindLogin();
   view.querySelectorAll('[data-act]').forEach(el => el.addEventListener('click', onAct));
@@ -200,6 +200,34 @@ async function home() {
       <p class="hint">הורים שעמדו בתחנה ודיווחו על המשמרת שלהם. תודה, זה לא מובן מאליו. ☀</p>
     </header>
     ${podium ? `<ol class="givers">${podium}</ol>` : `<p class="empty">מי יהיה הראשון? הכיסא בתחנה מחכה.</p>`}
+  </section>`;
+}
+
+// ---------------- מה עליי לעשות (מדריך למשגיח) ----------------
+function guide() {
+  const steps = [
+    ['מגיעים לתחנה', 'ב-<b dir="ltr">7:20</b> בתחנה, ומשגיחים עד שההסעה האחרונה יוצאת. אם משהו השתבש, מוצאים מחליף מראש.'],
+    ['דואגים לסדר', 'הורה בוגר ואחראי בתחנה. עוזרים לילדים לעלות להסעות, בלי דחיפות ובלי בלגן.'],
+    ['מתי ההסעות יוצאות', 'ההסעות אמורות לצאת ב-<b dir="ltr">7:35</b>. הסעה של החטיבה יכולה לצאת ב-<b dir="ltr">7:33</b> כשהיא מלאה. הסעה לבנה של שער הנגב לא אמורה לעצור בתחנה, ואם עצרה, זו ברכה.'],
+    ['נהגים', 'שהנהגים לא יצעקו על ילדים ולא יצאו מוקדם. אם נהג מחליט לצאת מוקדם, מסבירים לו בנחת שנעדכן את האחראי. התפקיד שלנו הוא לא להילחם בו.'],
+    ['מדווחים', 'הכל עבר תקין? נכנסים לאתר ולוחצים "דיווח": כמה הסעות הגיעו והאם הכל היה תקין. יש בעיה? כותבים אותה בהערות, ואנחנו מעבירים לאחראי ההסעות במועצה.'],
+  ];
+  return `
+  <section class="guide">
+    <header class="guide-head">
+      <p class="kicker">השגחה הורית · כל בוקר <span dir="ltr">7:20–7:40</span></p>
+      <h1>מחר אתם בתחנה.<br><span>זה מה שצריך לעשות</span></h1>
+      <p class="lede">חמש דקות קריאה היום, בוקר רגוע מחר.</p>
+    </header>
+    <ol class="gsteps">
+      ${steps.map(([t, d], i) => `
+      <li class="gstep gstep-${i + 1}">
+        <span class="gnum" aria-hidden="true">${i + 1}</span>
+        <div><h2>${t}</h2><p>${d}</p></div>
+      </li>`).join('')}
+    </ol>
+    <p class="guide-foot">הקישור לאתר נמצא בתיאור הקבוצה היישובית של שלומית.<br><b>תודה רבה, זה לא מובן מאליו 🙏</b></p>
+    <a class="btn btn-sun" href="#/schedule">לוח ודיווח</a>
   </section>`;
 }
 
